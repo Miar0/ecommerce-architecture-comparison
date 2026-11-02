@@ -19,37 +19,38 @@ The system caters to two distinct client architectures:
 
 ## 2. Scope & Functional Requirements
 
-### 2.1. Registration (`POST /api/v1/auth/register/`)
+### 2.1. Password Hashing (`Argon2`)
+- Configure `Argon2PasswordHasher` (`argon2-cffi`) as the primary password hashing algorithm in `PASSWORD_HASHERS`, maintaining `PBKDF2PasswordHasher` as a fallback.
+- Ensure all newly created user accounts store passwords hashed with the `argon2$` prefix.
+
+### 2.2. Registration (`POST /api/v1/auth/register/`)
 - Public endpoint for creating user accounts.
 - Enforces uniqueness on `email` and `username`.
 - Validates password complexity via Django's password validators and verifies `password` == `password_confirm`.
 - Returns `201 Created` with public fields (`id`, `email`, `username`). Does not issue tokens automatically.
 
-### 2.2. Login Authentication
-- **Web Login:** `POST /api/v1/auth/login/web/` — Authenticates credentials, generates JWT access/refresh pair, and sets them as `HttpOnly` cookies.
-- **Mobile Login:** `POST /api/v1/auth/login/mobile/` — Authenticates credentials, returns tokens and user object in the JSON body.
+### 2.3. Login Authentication
+- **Web Login:** `POST /api/v1/auth/login/web/` — Authenticates credentials (`email`, `password`), generates JWT access/refresh pair, and sets them as `HttpOnly` cookies using `settings.AUTH_COOKIE`.
+- **Mobile Login:** `POST /api/v1/auth/login/mobile/` — Authenticates credentials (`email`, `password`), returns tokens and user object in the JSON body.
 
-### 2.3. Token Refresh with Rotation & Blacklisting
+### 2.4. Token Refresh with Rotation & Blacklisting
 - Enforces strict token rotation (`ROTATE_REFRESH_TOKENS = True`): every refresh request registers the old refresh token into the database blacklist (`rest_framework_simplejwt.token_blacklist`) and issues a new pair.
 - **Web Refresh:** `POST /api/v1/auth/refresh/web/` — Reads refresh cookie and sets refreshed cookies.
 - **Mobile Refresh:** `POST /api/v1/auth/refresh/mobile/` — Consumes refresh token from JSON body, responds with renewed JSON tokens.
 
-### 2.4. Logout
-- Revokes active refresh tokens by persisting them to the database blacklist table (`OutstandingToken` / `BlacklistedToken`).
-- **Web Logout:** `POST /api/v1/auth/logout/web/` — Clears client-side cookies (`Max-Age=0`) and blacklists token.
-- **Mobile Logout:** `POST /api/v1/auth/logout/mobile/` — Adds submitted token to blacklist.
-
-### 2.5. Dual Authentication Backend (`DualJWTAuthentication`)
-- Custom authentication class residing in `monolith/apps/users/authentication.py` (or shared `apps/core/` if cross-cutting).
+### 2.5. Dual Authentication Backend (`DualJWTAuthentication`) & User Profile (`GET /api/v1/auth/me/`)
+- Custom authentication class residing in `monolith/apps/users/authentication.py` and configured in `REST_FRAMEWORK["DEFAULT_AUTHENTICATION_CLASSES"]`.
 - **Priority Fallback Logic:**
   1. Inspects `Authorization: Bearer <token>` header (Mobile requests).
   2. If absent, inspects `access_token` cookie (Web requests).
   3. Returns `None` if no token is found (allowing anonymous/public handling).
   4. Raises `AuthenticationFailed` (401) on invalid/expired tokens.
+- **User Profile (`GET /api/v1/auth/me/`):** Protected endpoint (`IsAuthenticated`) returning authenticated user attributes (`id`, `email`, `username`).
 
-### 2.6. User Profile (`GET /api/v1/auth/me/`)
-- Protected endpoint (`IsAuthenticated`).
-- Returns authenticated user attributes: `id`, `email`, `username`.
+### 2.6. Logout
+- Revokes active refresh tokens by persisting them to the database blacklist table (`OutstandingToken` / `BlacklistedToken`).
+- **Web Logout:** `POST /api/v1/auth/logout/web/` — Clears client-side cookies (`Max-Age=0`) and blacklists refresh token.
+- **Mobile Logout:** `POST /api/v1/auth/logout/mobile/` — Requires `IsAuthenticated`, adds submitted refresh token to blacklist.
 
 ---
 
@@ -69,14 +70,15 @@ monolith/apps/users/
 │   └── profile.py        # MeView
 ├── serializers/
 │   ├── __init__.py
-│   ├── auth.py           # Register and Login serializers
+│   ├── auth.py           # Register, Login, Refresh, and Logout serializers
 │   └── user.py           # UserPublicSerializer
 ├── tests/
 │   ├── test_models.py
 │   ├── test_register.py
-│   ├── test_auth.py
-│   ├── test_tokens.py
-│   └── test_profile.py
+│   ├── test_login.py
+│   ├── test_refresh.py
+│   ├── test_profile.py
+│   └── test_logout.py
 ├── authentication.py     # DualJWTAuthentication
 └── urls.py
 ```
@@ -93,7 +95,7 @@ monolith/apps/users/
 
 ## 4. OpenAPI Documentation with `drf-spectacular`
 
-To ensure OpenAPI/Swagger UI matches runtime responses and the API contract identically, every endpoint must strictly adhere to the following schema documentation rules:
+To ensure OpenAPI/Swagger UI matches runtime responses and the API contract identically, every endpoint must strictly adhere to the following schema documentation rules as part of each subtask's Definition of Done:
 
 1. **`@extend_schema` Decorator:**
    - Explicit `tags=["Authentication"]` or `tags=["Users"]`.
@@ -116,14 +118,14 @@ All implementation tasks follow a strict Test-Driven Development workflow:
 
 ```mermaid
 flowchart LR
-    A["1. API Contract"] --> B["2. Write Tests (RED)"]
+    A["1. API Contract & Task Spec"] --> B["2. Write Tests (RED)"]
     B --> C["3. Implement Code (GREEN)"]
-    C --> D["4. Refactor & Lint"]
-    D --> E["5. Coverage & Schema Check"]
+    C --> D["4. Refactor & OpenAPI Schema"]
+    D --> E["5. Coverage & Lint Check"]
 ```
 
 ### Testing Coverage Requirements:
-* **Happy Paths:** Registration, Web/Mobile Login, Web/Mobile Refresh, Web/Mobile Logout, Profile `/me/`.
+* **Happy Paths:** Password hashing with Argon2, Registration, Web/Mobile Login, Web/Mobile Refresh, Web/Mobile Logout, Profile `/me/`.
 * **Validation & Edge Cases:** Malformed email, duplicate email/username, password mismatch, short passwords, invalid characters in username.
 * **Security & Rotation:** Expired tokens, tampered signatures, replaying blacklisted tokens, cookie security attributes (`HttpOnly`, `SameSite=Lax`, `Secure`).
 * **Dual Auth:** Ensuring `/me/` succeeds both via Bearer Header and via Cookie independently.
@@ -131,12 +133,32 @@ flowchart LR
 
 ---
 
-## 6. Acceptance Criteria
+## 6. Subtasks Breakdown
 
+Detailed task specifications are created sequentially in `docs/tasks/active/TASK-01.x-<slug>.md` prior to starting each task:
+
+- [ ] **TASK-01.1: Argon2 Password Hashing Configuration**
+  - Add `argon2-cffi` dependency, configure `PASSWORD_HASHERS` with `Argon2PasswordHasher` as primary and `PBKDF2PasswordHasher` as fallback, and verify with unit tests in `test_models.py`.
+- [ ] **TASK-01.2: User Registration Endpoint (`POST /api/v1/auth/register/`)**
+  - Implement `RegisterSerializer`, `UserPublicSerializer`, `RegisterView`, OpenAPI `@extend_schema`, and full TDD test suite (`test_register.py`).
+- [ ] **TASK-01.3: Web & Mobile Login Endpoints (`POST /api/v1/auth/login/web/` & `/mobile/`)**
+  - Implement `WebLoginView` (setting `HttpOnly` cookies via `settings.AUTH_COOKIE`) and `MobileLoginView` (returning JSON tokens + user data), OpenAPI schemas, and TDD tests (`test_login.py`).
+- [ ] **TASK-01.4: Token Refresh with Rotation & DB Blacklist (`POST /api/v1/auth/refresh/web/` & `/mobile/`)**
+  - Implement `WebRefreshView` and `MobileRefreshView` with token rotation and `token_blacklist` persistence, OpenAPI schemas, and TDD tests (`test_refresh.py`).
+- [ ] **TASK-01.5: DualJWTAuthentication & Current User Profile (`GET /api/v1/auth/me/`)**
+  - Implement `DualJWTAuthentication` (Header priority -> Cookie fallback), register in `REST_FRAMEWORK`, implement `MeView`, OpenAPI schema, and TDD tests (`test_profile.py`).
+- [ ] **TASK-01.6: Web & Mobile Logout Endpoints (`POST /api/v1/auth/logout/web/` & `/mobile/`)**
+  - Implement `WebLogoutView` (cookie deletion + token blacklisting) and `MobileLogoutView` (authenticated token blacklisting), OpenAPI schemas, and TDD tests (`test_logout.py`).
+
+---
+
+## 7. Acceptance Criteria
+
+- [ ] Passwords are hashed using `Argon2PasswordHasher` by default.
 - [ ] All endpoints implemented according to the [API Contract](../../contracts/auth.md).
 - [ ] Code follows the modular package structure (`views/`, `serializers/`, `tests/`) without overgrown files.
 - [ ] User registration creates users with validated fields and passwords.
-- [ ] Web login and refresh issue secure `HttpOnly` cookies.
+- [ ] Web login and refresh issue secure `HttpOnly` cookies configured via `settings.AUTH_COOKIE`.
 - [ ] Mobile login and refresh return tokens in JSON payloads.
 - [ ] Token refresh enforces database rotation; reused tokens produce `401 Unauthorized`.
 - [ ] Logout invalidates tokens in `token_blacklist` and flushes cookies for web.
