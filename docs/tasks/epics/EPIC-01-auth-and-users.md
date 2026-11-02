@@ -1,0 +1,146 @@
+# EPIC-01: Authentication & User Management (Django Monolith)
+
+- **Status:** Planned
+- **Component:** Django Monolith (`monolith/apps/users`)
+- **API Contract:** [docs/contracts/auth.md](../../contracts/auth.md)
+- **Methodology:** Strict TDD (Test-Driven Development) & OpenAPI Synchronization
+
+---
+
+## 1. Overview & Business Context
+
+The objective of this Epic is to establish a secure, production-grade authentication and user management domain for the Django monolithic implementation within the e-commerce architecture comparison platform.
+
+The system caters to two distinct client architectures:
+1. **Web / Desktop Clients:** Token exchange secured via `HttpOnly`, `SameSite=Lax` cookies to prevent XSS-based credential extraction.
+2. **Mobile Clients:** Standard REST paradigm with JSON payloads returning JWT tokens, authorized via standard `Authorization: Bearer <token>` headers.
+
+---
+
+## 2. Scope & Functional Requirements
+
+### 2.1. Registration (`POST /api/v1/auth/register/`)
+- Public endpoint for creating user accounts.
+- Enforces uniqueness on `email` and `username`.
+- Validates password complexity via Django's password validators and verifies `password` == `password_confirm`.
+- Returns `201 Created` with public fields (`id`, `email`, `username`). Does not issue tokens automatically.
+
+### 2.2. Login Authentication
+- **Web Login:** `POST /api/v1/auth/login/web/` — Authenticates credentials, generates JWT access/refresh pair, and sets them as `HttpOnly` cookies.
+- **Mobile Login:** `POST /api/v1/auth/login/mobile/` — Authenticates credentials, returns tokens and user object in the JSON body.
+
+### 2.3. Token Refresh with Rotation & Blacklisting
+- Enforces strict token rotation (`ROTATE_REFRESH_TOKENS = True`): every refresh request registers the old refresh token into the database blacklist (`rest_framework_simplejwt.token_blacklist`) and issues a new pair.
+- **Web Refresh:** `POST /api/v1/auth/refresh/web/` — Reads refresh cookie and sets refreshed cookies.
+- **Mobile Refresh:** `POST /api/v1/auth/refresh/mobile/` — Consumes refresh token from JSON body, responds with renewed JSON tokens.
+
+### 2.4. Logout
+- Revokes active refresh tokens by persisting them to the database blacklist table (`OutstandingToken` / `BlacklistedToken`).
+- **Web Logout:** `POST /api/v1/auth/logout/web/` — Clears client-side cookies (`Max-Age=0`) and blacklists token.
+- **Mobile Logout:** `POST /api/v1/auth/logout/mobile/` — Adds submitted token to blacklist.
+
+### 2.5. Dual Authentication Backend (`DualJWTAuthentication`)
+- Custom authentication class residing in `monolith/apps/users/authentication.py` (or shared `apps/core/` if cross-cutting).
+- **Priority Fallback Logic:**
+  1. Inspects `Authorization: Bearer <token>` header (Mobile requests).
+  2. If absent, inspects `access_token` cookie (Web requests).
+  3. Returns `None` if no token is found (allowing anonymous/public handling).
+  4. Raises `AuthenticationFailed` (401) on invalid/expired tokens.
+
+### 2.6. User Profile (`GET /api/v1/auth/me/`)
+- Protected endpoint (`IsAuthenticated`).
+- Returns authenticated user attributes: `id`, `email`, `username`.
+
+---
+
+## 3. Code Architecture & Maintainability Guidelines
+
+To guarantee maintainability, high readability, and clean code hygiene as the codebase scales, the following file and structural rules are strictly enforced:
+
+### 3.1. Modular Directory Structure
+Modules must avoid single monolithic files (such as 500-line `views.py` or `serializers.py`). Instead, they must follow a modular package layout:
+```text
+monolith/apps/users/
+├── views/
+│   ├── __init__.py       # Exposes views cleanly for urls.py
+│   ├── register.py       # RegisterView
+│   ├── login.py          # WebLoginView, MobileLoginView
+│   ├── tokens.py         # WebRefreshView, MobileRefreshView, WebLogoutView, MobileLogoutView
+│   └── profile.py        # MeView
+├── serializers/
+│   ├── __init__.py
+│   ├── auth.py           # Register and Login serializers
+│   └── user.py           # UserPublicSerializer
+├── tests/
+│   ├── test_models.py
+│   ├── test_register.py
+│   ├── test_auth.py
+│   ├── test_tokens.py
+│   └── test_profile.py
+├── authentication.py     # DualJWTAuthentication
+└── urls.py
+```
+
+### 3.2. File Growth & Splitting Threshold
+- If any individual file exceeds **100–150 lines** or becomes cluttered with multiple distinct responsibilities, it must be subdivided into focused, single-purpose files.
+- Each view module should focus strictly on one logical area (e.g. Registration vs Login vs Tokens).
+
+### 3.3. OpenAPI (`drf-spectacular`) Schema Isolation
+- Standard OpenAPI metadata is decorated via `@extend_schema` directly above the view class/methods.
+- **De-clutter Rule:** If documentation metadata (e.g. detailed cookie parameter definitions, custom response examples, complex error payloads) causes significant visual noise in a view file, the schemas must be extracted into a dedicated `apps/users/schemas.py` file to keep the core view logic clean and readable.
+
+---
+
+## 4. OpenAPI Documentation with `drf-spectacular`
+
+To ensure OpenAPI/Swagger UI matches runtime responses and the API contract identically, every endpoint must strictly adhere to the following schema documentation rules:
+
+1. **`@extend_schema` Decorator:**
+   - Explicit `tags=["Authentication"]` or `tags=["Users"]`.
+   - Clear `summary` and `description`.
+   - Explicit `request` serializer (or custom inline serializer).
+   - Explicit `responses`: mapping HTTP status codes (`200`, `201`, `400`, `401`) to exact serializer schemas or standard error serializers.
+2. **Cookie Parameter Documentation:**
+   - Web endpoints (`/login/web/`, `/refresh/web/`, `/logout/web/`) must document required/produced cookies in OpenAPI parameters.
+3. **Automated Schema Verification:**
+   - The test suite and pre-commit must validate OpenAPI schema generation using:
+     ```bash
+     python manage.py spectacular --validate --fail-on-warn
+     ```
+
+---
+
+## 5. Development Methodology: Strict TDD
+
+All implementation tasks follow a strict Test-Driven Development workflow:
+
+```mermaid
+flowchart LR
+    A["1. API Contract"] --> B["2. Write Tests (RED)"]
+    B --> C["3. Implement Code (GREEN)"]
+    C --> D["4. Refactor & Lint"]
+    D --> E["5. Coverage & Schema Check"]
+```
+
+### Testing Coverage Requirements:
+* **Happy Paths:** Registration, Web/Mobile Login, Web/Mobile Refresh, Web/Mobile Logout, Profile `/me/`.
+* **Validation & Edge Cases:** Malformed email, duplicate email/username, password mismatch, short passwords, invalid characters in username.
+* **Security & Rotation:** Expired tokens, tampered signatures, replaying blacklisted tokens, cookie security attributes (`HttpOnly`, `SameSite=Lax`, `Secure`).
+* **Dual Auth:** Ensuring `/me/` succeeds both via Bearer Header and via Cookie independently.
+* **Code Coverage:** Minimum 80% coverage on `apps/users` as enforced by `pytest --cov`.
+
+---
+
+## 6. Acceptance Criteria
+
+- [ ] All endpoints implemented according to the [API Contract](../../contracts/auth.md).
+- [ ] Code follows the modular package structure (`views/`, `serializers/`, `tests/`) without overgrown files.
+- [ ] User registration creates users with validated fields and passwords.
+- [ ] Web login and refresh issue secure `HttpOnly` cookies.
+- [ ] Mobile login and refresh return tokens in JSON payloads.
+- [ ] Token refresh enforces database rotation; reused tokens produce `401 Unauthorized`.
+- [ ] Logout invalidates tokens in `token_blacklist` and flushes cookies for web.
+- [ ] `DualJWTAuthentication` correctly authenticates both Headers and Cookies.
+- [ ] All endpoints are fully documented via `drf-spectacular` without schema warnings.
+- [ ] Test coverage exceeds 80% via `pytest`.
+- [ ] `ruff check .` and pre-commit hooks pass cleanly.
