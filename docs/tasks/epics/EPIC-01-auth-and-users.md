@@ -137,7 +137,7 @@ flowchart LR
 
 Detailed task specifications are created sequentially in `docs/tasks/active/TASK-01.x-<slug>.md` prior to starting each task:
 
-- [ ] **TASK-01.1: Argon2 Password Hashing Configuration**
+- [x] **TASK-01.1: Argon2 Password Hashing Configuration**
   - Add `argon2-cffi` dependency, configure `PASSWORD_HASHERS` with `Argon2PasswordHasher` as primary and `PBKDF2PasswordHasher` as fallback, and verify with unit tests in `test_models.py`.
 - [ ] **TASK-01.2: User Registration Endpoint (`POST /api/v1/auth/register/`)**
   - Implement `RegisterSerializer`, `UserPublicSerializer`, `RegisterView`, OpenAPI `@extend_schema`, and full TDD test suite (`test_register.py`).
@@ -154,7 +154,7 @@ Detailed task specifications are created sequentially in `docs/tasks/active/TASK
 
 ## 7. Acceptance Criteria
 
-- [ ] Passwords are hashed using `Argon2PasswordHasher` by default.
+- [x] Passwords are hashed using `Argon2PasswordHasher` by default.
 - [ ] All endpoints implemented according to the [API Contract](../../contracts/auth.md).
 - [ ] Code follows the modular package structure (`views/`, `serializers/`, `tests/`) without overgrown files.
 - [ ] User registration creates users with validated fields and passwords.
