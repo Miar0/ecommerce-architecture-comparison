@@ -1,5 +1,7 @@
 import pytest
+from django.conf import settings
 from django.contrib.auth import get_user_model
+from django.contrib.auth.hashers import make_password
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError
 
@@ -93,3 +95,26 @@ class TestUserModel:
             user.full_clean()
 
         assert "username" in exc_info.value.message_dict
+
+
+@pytest.mark.django_db
+class TestPasswordHashing:
+    def test_argon2_is_primary_password_hasher(self):
+        assert (
+            settings.PASSWORD_HASHERS[0]
+            == "django.contrib.auth.hashers.Argon2PasswordHasher"
+        )
+
+    def test_user_password_hashed_with_argon2(self, valid_user_data):
+        user = User.objects.create_user(**valid_user_data)
+        assert user.password.startswith("argon2$")
+        assert user.check_password(valid_user_data["password"]) is True
+
+    def test_pbkdf2_fallback_verification(self, valid_user_data):
+        user = User.objects.create_user(**valid_user_data)
+        raw_password = valid_user_data["password"]
+        user.password = make_password(raw_password, hasher="pbkdf2_sha256")
+        user.save(update_fields=["password"])
+
+        assert user.password.startswith("pbkdf2_sha256$")
+        assert user.check_password(raw_password) is True
