@@ -58,9 +58,25 @@ The system caters to two distinct client architectures:
 
 To guarantee maintainability, high readability, and clean code hygiene as the codebase scales, the following file and structural rules are strictly enforced:
 
-### 3.1. Modular Directory Structure
-Modules must avoid single monolithic files (such as 500-line `views.py` or `serializers.py`). Instead, they must follow a modular package layout:
+### 3.1. Start Flat, Split on Growth (Layered Architecture)
+Start with clean, flat layered files (`views.py`, `serializers.py`, `tests/test_models.py`, `tests/test_serializers.py`, `tests/test_views.py`). Do **not** create nested sub-packages prematurely for small, single-feature modules:
 ```text
+# Initial flat layered layout (when files are <= 100–150 lines)
+monolith/apps/users/
+├── tests/
+│   ├── test_models.py
+│   ├── test_serializers.py   # Optional when serializer logic needs dedicated unit tests
+│   └── test_views.py
+├── models.py
+├── serializers.py
+├── views.py
+├── authentication.py         # DualJWTAuthentication
+└── urls.py
+```
+
+When any module (`views.py`, `serializers.py`, or a layered test file such as `tests/test_views.py`) exceeds the growth threshold, convert it into a package split by logical feature:
+```text
+# Scaled modular package layout (after exceeding ~100–150 lines)
 monolith/apps/users/
 ├── views/
 │   ├── __init__.py       # Exposes views cleanly for urls.py
@@ -74,18 +90,20 @@ monolith/apps/users/
 │   └── user.py           # UserPublicSerializer
 ├── tests/
 │   ├── test_models.py
-│   ├── test_register.py
-│   ├── test_login.py
-│   ├── test_refresh.py
-│   ├── test_profile.py
-│   └── test_logout.py
+│   └── test_views/       # Split from test_views.py once > 100–150 lines
+│       ├── __init__.py
+│       ├── test_register.py
+│       ├── test_login.py
+│       ├── test_refresh.py
+│       ├── test_profile.py
+│       └── test_logout.py
 ├── authentication.py     # DualJWTAuthentication
 └── urls.py
 ```
 
 ### 3.2. File Growth & Splitting Threshold
-- If any individual file exceeds **100–150 lines** or becomes cluttered with multiple distinct responsibilities, it must be subdivided into focused, single-purpose files.
-- Each view module should focus strictly on one logical area (e.g. Registration vs Login vs Tokens).
+- If any individual file (`views.py`, `serializers.py`, `tests/test_views.py`, etc.) exceeds **100–150 lines** or becomes cluttered with multiple distinct responsibilities, it must be converted into a package and subdivided into focused, single-purpose files.
+- Each sub-module or test file should focus strictly on one logical area (e.g. Registration vs Login vs Tokens).
 
 ### 3.3. OpenAPI (`drf-spectacular`) Schema Isolation
 - Standard OpenAPI metadata is decorated via `@extend_schema` directly above the view class/methods.
@@ -140,15 +158,15 @@ Detailed task specifications are created sequentially in `docs/tasks/active/TASK
 - [x] **TASK-01.1: Argon2 Password Hashing Configuration**
   - Add `argon2-cffi` dependency, configure `PASSWORD_HASHERS` with `Argon2PasswordHasher` as primary and `PBKDF2PasswordHasher` as fallback, and verify with unit tests in `test_models.py`.
 - [ ] **TASK-01.2: User Registration Endpoint (`POST /api/v1/auth/register/`)**
-  - Implement `RegisterSerializer`, `UserPublicSerializer`, `RegisterView`, OpenAPI `@extend_schema`, and full TDD test suite (`test_register.py`).
+  - Implement `RegisterSerializer`, `UserPublicSerializer`, `RegisterView`, OpenAPI `@extend_schema`, and full TDD test suite (`tests/test_views.py`).
 - [ ] **TASK-01.3: Web & Mobile Login Endpoints (`POST /api/v1/auth/login/web/` & `/mobile/`)**
-  - Implement `WebLoginView` (setting `HttpOnly` cookies via `settings.AUTH_COOKIE`) and `MobileLoginView` (returning JSON tokens + user data), OpenAPI schemas, and TDD tests (`test_login.py`).
+  - Implement `WebLoginView` (setting `HttpOnly` cookies via `settings.AUTH_COOKIE`) and `MobileLoginView` (returning JSON tokens + user data), OpenAPI schemas, and TDD tests (splitting `views.py` / `tests/test_views.py` into packages once files exceed ~100–150 lines).
 - [ ] **TASK-01.4: Token Refresh with Rotation & DB Blacklist (`POST /api/v1/auth/refresh/web/` & `/mobile/`)**
-  - Implement `WebRefreshView` and `MobileRefreshView` with token rotation and `token_blacklist` persistence, OpenAPI schemas, and TDD tests (`test_refresh.py`).
+  - Implement `WebRefreshView` and `MobileRefreshView` with token rotation and `token_blacklist` persistence, OpenAPI schemas, and TDD tests (`tests/test_views/test_refresh.py`).
 - [ ] **TASK-01.5: DualJWTAuthentication & Current User Profile (`GET /api/v1/auth/me/`)**
-  - Implement `DualJWTAuthentication` (Header priority -> Cookie fallback), register in `REST_FRAMEWORK`, implement `MeView`, OpenAPI schema, and TDD tests (`test_profile.py`).
+  - Implement `DualJWTAuthentication` (Header priority -> Cookie fallback), register in `REST_FRAMEWORK`, implement `MeView`, OpenAPI schema, and TDD tests (`tests/test_views/test_profile.py` + `tests/test_authentication.py` as needed).
 - [ ] **TASK-01.6: Web & Mobile Logout Endpoints (`POST /api/v1/auth/logout/web/` & `/mobile/`)**
-  - Implement `WebLogoutView` (cookie deletion + token blacklisting) and `MobileLogoutView` (authenticated token blacklisting), OpenAPI schemas, and TDD tests (`test_logout.py`).
+  - Implement `WebLogoutView` (cookie deletion + token blacklisting) and `MobileLogoutView` (authenticated token blacklisting), OpenAPI schemas, and TDD tests (`tests/test_views/test_logout.py`).
 
 ---
 
@@ -156,7 +174,7 @@ Detailed task specifications are created sequentially in `docs/tasks/active/TASK
 
 - [x] Passwords are hashed using `Argon2PasswordHasher` by default.
 - [ ] All endpoints implemented according to the [API Contract](../../contracts/auth.md).
-- [ ] Code follows the modular package structure (`views/`, `serializers/`, `tests/`) without overgrown files.
+- [ ] Code follows the layered start-flat, split-on-growth architecture (`views.py`/`views/`, `serializers.py`/`serializers/`, `tests/test_views.py`/`tests/test_views/`) without overgrown files.
 - [ ] User registration creates users with validated fields and passwords.
 - [ ] Web login and refresh issue secure `HttpOnly` cookies configured via `settings.AUTH_COOKIE`.
 - [ ] Mobile login and refresh return tokens in JSON payloads.
