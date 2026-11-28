@@ -48,3 +48,8 @@ pytest.xml
 Thumbs.db
 .cursorignore
 .cursorindexingignore
+
+
+# --- AI AGENTS ---
+AGENTS.md
+**/AGENTS.md
