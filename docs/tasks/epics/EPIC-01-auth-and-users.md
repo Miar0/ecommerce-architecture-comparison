@@ -157,7 +157,7 @@ Detailed task specifications are created sequentially in `docs/tasks/active/TASK
 
 - [x] **TASK-01.1: Argon2 Password Hashing Configuration**
   - Add `argon2-cffi` dependency, configure `PASSWORD_HASHERS` with `Argon2PasswordHasher` as primary and `PBKDF2PasswordHasher` as fallback, and verify with unit tests in `test_models.py`.
-- [ ] **TASK-01.2: User Registration Endpoint (`POST /api/v1/auth/register/`)**
+- [x] **TASK-01.2: User Registration Endpoint (`POST /api/v1/auth/register/`)**
   - Implement `RegisterSerializer`, `UserPublicSerializer`, `RegisterView`, OpenAPI `@extend_schema`, and full TDD test suite (`tests/test_views.py`).
 - [ ] **TASK-01.3: Web & Mobile Login Endpoints (`POST /api/v1/auth/login/web/` & `/mobile/`)**
   - Implement `WebLoginView` (setting `HttpOnly` cookies via `settings.AUTH_COOKIE`) and `MobileLoginView` (returning JSON tokens + user data), OpenAPI schemas, and TDD tests (splitting `views.py` / `tests/test_views.py` into packages once files exceed ~100–150 lines).
@@ -175,7 +175,7 @@ Detailed task specifications are created sequentially in `docs/tasks/active/TASK
 - [x] Passwords are hashed using `Argon2PasswordHasher` by default.
 - [ ] All endpoints implemented according to the [API Contract](../../contracts/auth.md).
 - [ ] Code follows the layered start-flat, split-on-growth architecture (`views.py`/`views/`, `serializers.py`/`serializers/`, `tests/test_views.py`/`tests/test_views/`) without overgrown files.
-- [ ] User registration creates users with validated fields and passwords.
+- [x] User registration creates users with validated fields and passwords.
 - [ ] Web login and refresh issue secure `HttpOnly` cookies configured via `settings.AUTH_COOKIE`.
 - [ ] Mobile login and refresh return tokens in JSON payloads.
 - [ ] Token refresh enforces database rotation; reused tokens produce `401 Unauthorized`.
