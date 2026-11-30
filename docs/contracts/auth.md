@@ -85,6 +85,17 @@ Single unified endpoint for all client types (Web and Mobile).
 ```
 
 #### Error Responses:
+* **`400 Bad Request`** (Validation failure — missing required fields, malformed email, or password > 128 characters):
+```json
+{
+  "email": [
+    "Enter a valid email address."
+  ],
+  "password": [
+    "This field is required."
+  ]
+}
+```
 * **`401 Unauthorized`** (Invalid credentials):
 ```json
 {
@@ -123,6 +134,17 @@ Single unified endpoint for all client types (Web and Mobile).
 ```
 
 #### Error Responses:
+* **`400 Bad Request`** (Validation failure — missing required fields, malformed email, or password > 128 characters):
+```json
+{
+  "email": [
+    "Enter a valid email address."
+  ],
+  "password": [
+    "This field is required."
+  ]
+}
+```
 * **`401 Unauthorized`** (Invalid credentials):
 ```json
 {

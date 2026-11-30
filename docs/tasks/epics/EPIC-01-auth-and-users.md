@@ -107,7 +107,7 @@ monolith/apps/users/
 
 ### 3.3. OpenAPI (`drf-spectacular`) Schema Isolation
 - Standard OpenAPI metadata is decorated via `@extend_schema` directly above the view class/methods.
-- **De-clutter Rule:** If documentation metadata (e.g. detailed cookie parameter definitions, custom response examples, complex error payloads) causes significant visual noise in a view file, the schemas must be extracted into a dedicated `apps/users/schemas.py` file to keep the core view logic clean and readable.
+- **De-clutter Rule:** If documentation metadata (e.g. detailed cookie parameter definitions, custom response examples, complex error payloads) causes significant visual noise in a view file, the schemas must be extracted into `apps/users/schemas.py` (or a modular `apps/users/schemas/` package as endpoints grow) to keep the core view logic clean and readable.
 
 ---
 
@@ -121,7 +121,8 @@ To ensure OpenAPI/Swagger UI matches runtime responses and the API contract iden
    - Explicit `request` serializer (or custom inline serializer).
    - Explicit `responses`: mapping HTTP status codes (`200`, `201`, `400`, `401`) to exact serializer schemas or standard error serializers.
 2. **Cookie Parameter Documentation:**
-   - Web endpoints (`/login/web/`, `/refresh/web/`, `/logout/web/`) must document required/produced cookies in OpenAPI parameters.
+   - Endpoints consuming request cookies (`/refresh/web/`, `/logout/web/`) must document incoming cookies via `OpenApiParameter(location=OpenApiParameter.COOKIE)`.
+   - Endpoints issuing or clearing cookies (`/login/web/`, `/refresh/web/`, `/logout/web/`) must document outgoing `Set-Cookie` headers and attributes (`HttpOnly`, `SameSite=Lax`, `Path`, `Max-Age`, `Secure`) in the endpoint `description` and `200` `OpenApiResponse.description`.
 3. **Automated Schema Verification:**
    - The test suite and pre-commit must validate OpenAPI schema generation using:
      ```bash
